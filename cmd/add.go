@@ -3,9 +3,9 @@ package cmd
 import (
 	"bytes"
 	"flag"
-	"html/template"
 	"io"
 	"strconv"
+	"text/template"
 
 	"github.com/Masterminds/sprig/v3"
 )
@@ -37,6 +37,7 @@ func (sub *AddSubcommand) SetFlags(fs *flag.FlagSet) {
 func (sub *AddSubcommand) Run(args []string) {
 	inputCsvs := GetInputCsvsOrPanic(args, 1)
 	outputCsv := NewOutputCsvFromInputCsv(inputCsvs[0])
+	defer outputCsv.FlushOrPanic()
 	sub.RunAdd(inputCsvs[0], outputCsv)
 }
 

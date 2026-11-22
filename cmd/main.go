@@ -79,6 +79,12 @@ func usageForSubcommand(subcommand Subcommand) string {
 	return retval
 }
 
+func exitTerseUsage() {
+	fmt.Fprintln(os.Stderr, "usage: gocsv help|version|<subcommand>")
+	fmt.Fprintln(os.Stderr, "Run 'gocsv help' for a list of subcommands, and 'gocsv <subcommand> -h' for subcommand details.")
+	os.Exit(2)
+}
+
 // Keep this in sync with the README.
 func usage() string {
 	usage := "GoCSV is a command line CSV processing tool.\n"
@@ -125,38 +131,59 @@ func version() string {
 }
 
 func Main() {
+	if err := runMain(); err != nil {
+		fmt.Fprintf(os.Stderr, "Error: %s\n", err)
+		os.Exit(1)
+	}
+}
+
+// runMain converts deliberate commandError panics from ExitWithError into errors.
+// Existing command functions do not return errors, so this lets their deferred
+// flushes and file cleanup run before Main calls os.Exit, which skips defers.
+// Debug-mode errors and unexpected panics are rethrown to preserve stack traces.
+func runMain() (err error) {
+	defer func() {
+		if recovered := recover(); recovered != nil {
+			if failure, ok := recovered.(commandError); ok {
+				err = failure.err
+			} else {
+				panic(recovered)
+			}
+		}
+	}()
+
 	args := os.Args
 	if len(args) == 1 {
-		fmt.Fprintln(os.Stderr, "Must provide a valid subcommand.")
-		fmt.Fprintf(os.Stderr, "%s\n", usage())
-		os.Exit(1)
-		return
+		exitTerseUsage()
 	}
+
 	subcommandName := args[1]
-	if subcommandName == "version" {
+
+	switch subcommandName {
+	case "help":
+		fmt.Println(usage())
+		return
+	case "version":
 		fmt.Println(version())
 		return
 	}
-	if subcommandName == "help" {
-		fmt.Fprintf(os.Stderr, "%s\n", usage())
-		return
-	}
+
 	for _, subcommand := range subcommands {
 		if MatchesSubcommand(subcommand, subcommandName) {
 			fs := flag.NewFlagSet(subcommand.Name(), flag.ExitOnError)
 			fs.BoolVar(&DEBUG, "debug", false, "Enable debug mode")
 			subcommand.SetFlags(fs)
-			err := fs.Parse(args[2:])
-			if err != nil {
+			if err := fs.Parse(args[2:]); err != nil {
 				ExitWithError(err)
 			}
 			subcommand.Run(fs.Args())
 			return
 		}
 	}
-	fmt.Fprintf(os.Stderr, "Invalid subcommand \"%s\"\n", subcommandName)
-	fmt.Fprintf(os.Stderr, "%s\n", usage())
-	os.Exit(1)
+
+	fmt.Fprintf(os.Stderr, "error: invalid subcommand \"%s\"\n\n", subcommandName)
+	exitTerseUsage()
+	return nil
 }
 
 func MatchesSubcommand(sub Subcommand, name string) bool {
